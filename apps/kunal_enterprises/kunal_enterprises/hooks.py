@@ -38,10 +38,12 @@ fixtures = [
 	}
 ]
 
+ORDER_INTAKE_AI_JOB = "kunal_enterprises.integrations.order_intake_ai.tick"
+
 scheduler_events = {
 	"daily_long": ["kunal_enterprises.cron.sync_history.cleanup_sync_history", "kunal_enterprises.integrations.order_intake_ai_log_retention.cleanup"],
 	"cron": {
-		"* * * * *": ["kunal_enterprises.integrations.order_intake_queue.tick", "kunal_enterprises.integrations.order_intake_ai.tick",
+		"* * * * *": ["kunal_enterprises.integrations.order_intake_queue.tick", ORDER_INTAKE_AI_JOB,
 			"kunal_enterprises.integrations.sales_order_whatsapp.tick"],
 		"*/5 * * * *": [
 			"kunal_enterprises.integrations.tally_postgres.enqueue_import_all",
@@ -153,7 +155,12 @@ boot_session = [
 
 # before_install = "kunal_enterprises.install.before_install"
 after_install = ["kunal_enterprises.integrations.order_intake_schema.setup", "kunal_enterprises.permission_guards.sales_portal.setup"]
-after_migrate = ["kunal_enterprises.integrations.order_intake_schema.setup", "kunal_enterprises.permission_guards.sales_portal.setup"]
+before_migrate = "kunal_enterprises.integrations.order_intake_schema.verify_ai_job_import"
+after_migrate = [
+	"kunal_enterprises.integrations.order_intake_schema.verify_ai_job_registration",
+	"kunal_enterprises.integrations.order_intake_schema.setup",
+	"kunal_enterprises.permission_guards.sales_portal.setup",
+]
 # Fresh installs import role fixtures after after_install; install grants only then.
 after_sync = "kunal_enterprises.permission_guards.sales_portal.setup"
 

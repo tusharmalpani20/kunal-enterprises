@@ -2,6 +2,26 @@
 import frappe
 from frappe.custom.doctype.custom_field.custom_field import create_custom_fields
 
+from kunal_enterprises.hooks import ORDER_INTAKE_AI_JOB
+
+
+def verify_ai_job_import():
+	"""Check dependencies before Frappe starts applying migration changes."""
+	# Frappe prints a warning and continues when a scheduled method cannot import.
+	try:
+		frappe.get_attr(ORDER_INTAKE_AI_JOB)
+	except ImportError as exc:
+		raise RuntimeError(
+			"The WhatsApp intake AI job could not be imported. "
+			"Run `bench setup requirements` before retrying `bench migrate`."
+		) from exc
+
+
+def verify_ai_job_registration():
+	"""Fail the migration if Frappe skipped the AI job during scheduler sync."""
+	if not frappe.db.exists("Scheduled Job Type", {"method": ORDER_INTAKE_AI_JOB}):
+		raise RuntimeError(f"Frappe did not register the scheduled job {ORDER_INTAKE_AI_JOB}.")
+
 
 def custom_fields():
 	# Append after the final original field so collapsing intake cannot hide message content.
