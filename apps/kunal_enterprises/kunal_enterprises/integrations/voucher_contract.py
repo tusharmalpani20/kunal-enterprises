@@ -4,7 +4,17 @@ from datetime import date
 from kunal_enterprises.integrations.order_details import order_candidates
 
 
-def validate_sync_metadata(config, latest, completed, failure_id, company):
+class RecoveryCompletionRequired(ValueError):
+	"""An earlier verified receipt cannot release the recovery quarantine."""
+
+
+def validate_sync_metadata(config, latest, completed, failure_id, company, recovery_after_run_id=0):
+	if not config:
+		suffix = f"; recovery requires completion after run {recovery_after_run_id}" if recovery_after_run_id else ""
+		raise ValueError(
+			"PostgreSQL sync metadata table is empty; verified company, period and completion checkpoints must be restored"
+			+ suffix
+		)
 	if not company or config.get("Company Name") != company:
 		raise ValueError("Configured Tally company does not match the PostgreSQL mirror")
 	if not latest or latest.get("status") != "success" or not completed:
@@ -15,6 +25,18 @@ def validate_sync_metadata(config, latest, completed, failure_id, company):
 		)
 	if not completed.get("finished_at"):
 		raise ValueError("Loader import completion time is missing")
+	try:
+		recovery_after_run_id = int(recovery_after_run_id or 0)
+	except (TypeError, ValueError) as error:
+		raise ValueError("Invalid PostgreSQL recovery completion gate") from error
+	if recovery_after_run_id < 0:
+		raise ValueError("Invalid PostgreSQL recovery completion gate")
+	if int(completed["id"]) <= recovery_after_run_id:
+		raise RecoveryCompletionRequired(
+			"PostgreSQL metadata recovery requires a new completed loader import "
+			f"after run {recovery_after_run_id}; a no-change ping is insufficient"
+		)
+
 	try:
 		transaction = int(config["Last AlterID Transaction"])
 		inventory = int(config["Last Voucher Inventory AlterID"])

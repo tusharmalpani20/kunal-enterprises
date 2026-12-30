@@ -392,7 +392,13 @@ def diagnose_vouchers(limit=5):
 
 	company = frappe.conf.get("tally_source_company")
 	with _connect() as connection:
-		state, rows = read_mirror(connection, company)
+		state, rows = read_mirror(
+			connection,
+			company,
+			recovery_after_run_id=frappe.conf.get("tally_postgres_recovery_after_run_id") or 0,
+			snapshot_approval=frappe.conf.get("tally_postgres_manual_snapshot_approval"),
+			fulfillment_type_guids=sorted(configured_types()),
+		)
 	allowed = configured_types()
 	eligible = [row for row in rows if row.get("type_guid") in allowed]
 	present = {row["guid"] for row in rows}

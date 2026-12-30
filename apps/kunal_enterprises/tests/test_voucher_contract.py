@@ -24,6 +24,35 @@ class ContractTests(unittest.TestCase):
 		)
 		self.row = dict(guid="g", alterid=1, source_company="Company", lines=[], order_details=[], order_number=None)
 
+
+	def test_invalid_recovery_gate_is_rejected(self):
+		for gate in (-1, "invalid"):
+			with self.assertRaisesRegex(ValueError, "Invalid PostgreSQL recovery"):
+				validate_sync_metadata(self.config, self.latest, self.completed, 0, "Company", recovery_after_run_id=gate)
+
+	def test_missing_metadata_reports_active_gate(self):
+		with self.assertRaisesRegex(ValueError, "completion after run 1158"):
+			validate_sync_metadata({}, self.latest, self.completed, 0, "Company", recovery_after_run_id=1158)
+
+	def test_recovery_needs_a_new_completed_import(self):
+		with self.assertRaisesRegex(ValueError, "after run 10"):
+			validate_sync_metadata(self.config, self.latest, self.completed, 0, "Company", recovery_after_run_id=10)
+		completed = self.completed | {"id": 11}
+		self.assertEqual(validate_sync_metadata(self.config, self.latest, completed, 0, "Company", recovery_after_run_id=10), 20)
+
+	def test_new_no_change_ping_does_not_clear_recovery(self):
+		latest = self.latest | {"id": 12}
+		with self.assertRaisesRegex(ValueError, "no-change ping is insufficient"):
+			validate_sync_metadata(self.config, latest, self.completed, 0, "Company", recovery_after_run_id=10)
+
+	def test_recovery_preserves_failure_and_inventory_guards(self):
+		completed = self.completed | {"id": 11}
+		with self.assertRaisesRegex(ValueError, "failure"):
+			validate_sync_metadata(self.config, self.latest, completed, 12, "Company", recovery_after_run_id=10)
+		with self.assertRaisesRegex(ValueError, "Inventory refresh"):
+			validate_sync_metadata(self.config | {"Last Voucher Inventory AlterID": "19"}, self.latest, completed, 0, "Company", recovery_after_run_id=10)
+
+
 	def test_existing_success_and_markers_are_sufficient_for_read(self):
 		self.assertEqual(validate_sync_metadata(self.config, self.latest, self.completed, 9, "Company"), 20)
 

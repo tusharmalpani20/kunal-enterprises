@@ -9,6 +9,7 @@ from time import perf_counter
 import frappe
 from frappe.utils import get_datetime, now_datetime
 
+from kunal_enterprises.integrations.background_document import without_document_notifications
 from kunal_enterprises.integrations.voucher_contract import validate_snapshot
 from kunal_enterprises.integrations.order_details import order_candidates
 from kunal_enterprises.integrations.reconciliation_settings import (
@@ -35,7 +36,13 @@ def import_snapshot(connection):
 	from kunal_enterprises.integrations.voucher_mirror import read_mirror
 
 	try:
-		state, payloads = read_mirror(connection, frappe.conf.get("tally_source_company"))
+		state, payloads = read_mirror(
+			connection,
+			frappe.conf.get("tally_source_company"),
+			recovery_after_run_id=frappe.conf.get("tally_postgres_recovery_after_run_id") or 0,
+			snapshot_approval=frappe.conf.get("tally_postgres_manual_snapshot_approval"),
+			fulfillment_type_guids=sorted(configured_types()),
+		)
 		return apply_snapshot(state, payloads)
 	except Exception as error:
 		# The apply path has already rolled back its writes; retain an operational failure record.
@@ -198,7 +205,8 @@ def _apply_snapshot(state, payloads, company, allowed):
 			voucher.set("lines", [])
 			for line in lines:
 				voucher.append("lines", line)
-			voucher.save(ignore_permissions=True, ignore_version=not source_changed)
+			with without_document_notifications(voucher):
+				voucher.save(ignore_permissions=True, ignore_version=not source_changed)
 			changed = True
 			metrics["active_vouchers_changed"] += 1
 		if changed:
@@ -387,7 +395,8 @@ def _hold(voucher, state, payload, reason, refresh_unchanged=True):
 	voucher.reconciliation_state = "Manual Review"
 	voucher.reconciled = 0
 	if changed or voucher.is_new():
-		voucher.save(ignore_permissions=True, ignore_version=not changed)
+		with without_document_notifications(voucher):
+			voucher.save(ignore_permissions=True, ignore_version=not changed)
 	elif refresh_unchanged:
 		frappe.db.set_value(
 			"Tally Voucher",

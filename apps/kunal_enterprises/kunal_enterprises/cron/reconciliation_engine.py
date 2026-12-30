@@ -11,6 +11,7 @@ import frappe
 from frappe.utils import get_datetime, now_datetime
 
 from kunal_enterprises.cron.fulfillment import evaluate_order
+from kunal_enterprises.integrations.background_document import without_document_notifications
 from kunal_enterprises.integrations.reconciliation_queue import acknowledge_work, claim_work
 from kunal_enterprises.integrations.reconciliation_settings import (
 	RECONCILIATION_LOCK_SECONDS,
@@ -763,7 +764,8 @@ def _record_result(voucher, state, code, message, order, log_cache, stats):
 		doc.reconciliation_reason = code
 		doc.reconciliation_last_attempt = now_datetime()
 		doc.reconciled = reconciled
-		doc.save(ignore_permissions=True)
+		with without_document_notifications(doc):
+			doc.save(ignore_permissions=True)
 		voucher.reconciliation_state = state
 		voucher.reconciliation_reason = code
 		voucher.reconciled = reconciled
@@ -795,7 +797,7 @@ def _log_if_changed(order, voucher, status, code, message, log_cache, stats):
 			"to": list(value),
 		},
 	)
-	frappe.get_doc(
+	log = frappe.get_doc(
 		dict(
 			doctype="Order Reconciliation Log",
 			order=order,
@@ -805,7 +807,9 @@ def _log_if_changed(order, voucher, status, code, message, log_cache, stats):
 			message=message,
 			created_at=now_datetime(),
 		)
-	).insert(ignore_permissions=True)
+	)
+	with without_document_notifications(log):
+		log.insert(ignore_permissions=True)
 	log_cache[key] = value
 	stats["logs_inserted"] += 1
 
